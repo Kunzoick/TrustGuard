@@ -21,6 +21,8 @@ import org.testcontainers.containers.PostgreSQLContainer;
 public class EventTablesTestSupport {
     static final String APP_USER= "trustguard_app";
     static final String APP_PASSWORD= "trustguard_app_dev";
+    static final String PLATFORM_USER= "trustguard_platform";
+    static final String PLATFORM_PASSWORD= "test-only-not-for-production";
     private static final String AUTH_RESOLVER_PASSWORD= "test-only-not-for-production";
     static final PostgreSQLContainer<?> POSTGRES= new PostgreSQLContainer<>("postgres:16")
             .withDatabaseName("trustguard_events").withUsername("trustguard").withPassword("trustguard");
@@ -28,7 +30,7 @@ public class EventTablesTestSupport {
         POSTGRES.start();
         Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .placeholders(Map.of("trustguardAppPassword", APP_PASSWORD, "trustguardAuthResolverPassword",
-                        AUTH_RESOLVER_PASSWORD)).load().migrate();
+                        AUTH_RESOLVER_PASSWORD, "trustguardPlatformPassword", PLATFORM_PASSWORD)).load().migrate();
     }
     private EventTablesTestSupport() {
     }
@@ -40,6 +42,10 @@ public class EventTablesTestSupport {
     //A plain trustguard_app connection with no tenant context. Autocommit is on
     static Connection appConnection() throws SQLException {
         return DriverManager.getConnection(POSTGRES.getJdbcUrl(), APP_USER, APP_PASSWORD);
+    }
+    //A plain trustguard_platform connection. Autocommit is on. No tenant setting is ever needed for this role.
+    static Connection platformConnection() throws SQLException {
+        return DriverManager.getConnection(POSTGRES.getJdbcUrl(), PLATFORM_USER, PLATFORM_PASSWORD);
     }
     /*
     A trustguard_app connection inside a transaction with app.tenant_id set transaction-locally.
@@ -79,9 +85,9 @@ public class EventTablesTestSupport {
                            OffsetDateTime receivedAt, String idempotencyKey) throws SQLException{
         try(PreparedStatement statement= connection.prepareStatement
                 ("INSERT INTO trust_events (event_id, tenant_id, project_id, actor_type, actor_id, event_type, "
-                + "environment, occurred_at, received_at, sdk_version, ip_address, idempotency_key, payload) "
-                + "VALUES (?, ?, ?, 'USER', 'actor-1', 'LOGIN', 'PRODUCTION', ?, ?, '1.0.0', '203.0.113.7', "
-                + "?, '{}'::jsonb)")){
+                        + "environment, occurred_at, received_at, sdk_version, ip_address, idempotency_key, payload) "
+                        + "VALUES (?, ?, ?, 'USER', 'actor-1', 'LOGIN', 'PRODUCTION', ?, ?, '1.0.0', '203.0.113.7', "
+                        + "?, '{}'::jsonb)")){
             statement.setObject(1, eventId);
             statement.setObject(2, owner.tenantId());
             statement.setObject(3, owner.projectId());
@@ -95,7 +101,7 @@ public class EventTablesTestSupport {
     static int insertOutbox(Connection connection, Fixture owner, UUID eventId, OffsetDateTime eventReceivedAt)throws SQLException{
         try(PreparedStatement statement= connection.prepareStatement
                 ("INSERT INTO outbox_events (tenant_id, event_id, event_received_at, payload) "
-                + "VALUES (?, ?, ?, '{}'::jsonb)")){
+                        + "VALUES (?, ?, ?, '{}'::jsonb)")){
             statement.setObject(1, owner.tenantId());
             statement.setObject(2, eventId);
             statement.setObject(3, eventReceivedAt);
