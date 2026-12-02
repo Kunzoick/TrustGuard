@@ -39,7 +39,8 @@ class AdminGrantsIntegrationTest {
                 .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
                 .placeholders(Map.of(
                         "trustguardAppPassword", APP_PASSWORD,
-                        "trustguardAuthResolverPassword", "test-only-not-for-production"))
+                        "trustguardAuthResolverPassword", "test-only-not-for-production",
+                        "trustguardPlatformPassword", "test-only-not-for-production"))
                 .load()
                 .migrate();
         try (Connection superuser = DriverManager.getConnection(POSTGRES.getJdbcUrl(),

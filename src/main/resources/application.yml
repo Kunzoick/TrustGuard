@@ -123,3 +123,19 @@ trustguard:
     signals-bytes: 65536
     default-bytes: 16384
     admin-bytes: 32768
+
+  platform:
+    datasource:
+      # The pool of the platform role (Rulings 127 and 138), used by the outbox poller. The JDBC URL is not set
+      # here: it falls back to spring.datasource.url. The password is NOT set here either (Ruling 140): it comes
+      # from PLATFORM_DB_PASSWORD in production and from the test properties, and startup fails without it.
+      username: trustguard_platform
+      minimum-idle: 0
+      maximum-pool-size: 3
+      pool-name: platform-pool
+
+  outbox:
+    # Poller settings (Rulings 135 and 136), validated at startup by OutboxProperties.
+    max-attempts: 5
+    backoff-base: 2s
+    batch-size: 20

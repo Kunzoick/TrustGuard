@@ -3,6 +3,7 @@ spring:
     baseline-on-migrate: false
     placeholders:
       trustguardAuthResolverPassword: test-only-not-for-production
+      trustguardPlatformPassword: test-only-not-for-production
 
   jpa:
     properties:
