@@ -16,8 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * B-011a AC 4 (Rulings 2 and 91 pattern): defaults, and every out-of-range value stops startup with a message that
- * names the property and never contains the configured value.
+ * B-011a AC 4 (Rulings 2, 91 pattern and 152): defaults, and every out-of-range value or combination stops startup
+ * with a message that names the property and never contains the configured value.
  */
 class OutboxPropertiesTest {
 
@@ -48,6 +48,25 @@ class OutboxPropertiesTest {
                 Arguments.of(BATCH_SIZE, "0"));
     }
 
+    /** Pairs whose longest retry delay is at most one hour (Ruling 152). */
+    static Stream<Arguments> validCombinations() {
+        return Stream.of(
+                Arguments.of("20", "1ms"),
+                Arguments.of("7", "1m"),
+                Arguments.of("8", "56250ms"),
+                Arguments.of("12", "2s"),
+                Arguments.of("2", "1m"),
+                Arguments.of("1", "1m"));
+    }
+
+    /** Pairs whose longest retry delay is above one hour (Ruling 152). */
+    static Stream<Arguments> combinationsOverTheLimit() {
+        return Stream.of(
+                Arguments.of("20", "1m"),
+                Arguments.of("8", "56251ms"),
+                Arguments.of("13", "2s"));
+    }
+
     @Test
     @DisplayName("the defaults are 5 attempts, a 2 second backoff base and a batch size of 20")
     void defaultsApply() {
@@ -61,16 +80,24 @@ class OutboxPropertiesTest {
     }
 
     @Test
-    @DisplayName("configured values in range bind, including the limits")
-    void validValuesBind() {
-        runner.withPropertyValues(PREFIX + MAX_ATTEMPTS + "=20", PREFIX + BACKOFF_BASE + "=1m",
-                PREFIX + BATCH_SIZE + "=500").run(context -> {
+    @DisplayName("the largest batch size, 500, binds")
+    void largestBatchSizeBinds() {
+        runner.withPropertyValues(PREFIX + BATCH_SIZE + "=500").run(context -> {
             assertThat(context).hasNotFailed();
-            OutboxProperties properties = context.getBean(OutboxProperties.class);
-            assertThat(properties.maxAttempts()).isEqualTo(20);
-            assertThat(properties.backoffBase()).isEqualTo(Duration.ofMinutes(1));
-            assertThat(properties.batchSize()).isEqualTo(500);
+            assertThat(context.getBean(OutboxProperties.class).batchSize()).isEqualTo(500);
         });
+    }
+
+    @ParameterizedTest(name = "{0} attempts, base {1}")
+    @MethodSource("validCombinations")
+    @DisplayName("combinations whose longest retry delay is at most one hour bind, including the exact limit")
+    void validCombinationsBind(String attempts, String base) {
+        runner.withPropertyValues(PREFIX + MAX_ATTEMPTS + "=" + attempts, PREFIX + BACKOFF_BASE + "=" + base)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(OutboxProperties.class).maxAttempts())
+                            .isEqualTo(Integer.parseInt(attempts));
+                });
     }
 
     @Test
@@ -105,6 +132,21 @@ class OutboxPropertiesTest {
         });
     }
 
+    @ParameterizedTest(name = "{0} attempts, base {1}")
+    @MethodSource("combinationsOverTheLimit")
+    @DisplayName("a longest retry delay above one hour stops startup, names both properties, shows no value")
+    void combinationsOverTheLimitStopStartup(String attempts, String base) {
+        runner.withPropertyValues(PREFIX + MAX_ATTEMPTS + "=" + attempts, PREFIX + BACKOFF_BASE + "=" + base)
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context).getFailure().rootCause().isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining(PREFIX + MAX_ATTEMPTS)
+                            .hasMessageContaining(PREFIX + BACKOFF_BASE)
+                            .hasMessageNotContaining(attempts)
+                            .hasMessageNotContaining(base);
+                });
+    }
+
     @Test
     @DisplayName("the constructor applies the same rules, including the whole-millisecond rule")
     void theConstructorValidates() {
@@ -118,5 +160,34 @@ class OutboxPropertiesTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining(PREFIX + BACKOFF_BASE);
         assertThatThrownBy(() -> new OutboxProperties(5, Duration.ofSeconds(2), 501))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining(PREFIX + BATCH_SIZE);
+        assertThatThrownBy(() -> new OutboxProperties(20, Duration.ofMinutes(1), 20))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(PREFIX + MAX_ATTEMPTS).hasMessageContaining(PREFIX + BACKOFF_BASE);
+    }
+
+    @Test
+    @DisplayName("the exact one hour limit is accepted and one millisecond more is not")
+    void theLimitIsInclusive() {
+        OutboxProperties atTheLimit = new OutboxProperties(8, Duration.ofMillis(56_250), 20);
+        assertThat(atTheLimit.delayAfterFailure(7)).isEqualTo(Duration.ofHours(1));
+        assertThatThrownBy(() -> new OutboxProperties(8, Duration.ofMillis(56_251), 20))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("the delay after each failure doubles from the base: 2, 4, 8, 16 seconds (Ruling 136)")
+    void theDelayDoubles() {
+        OutboxProperties properties = new OutboxProperties(5, Duration.ofSeconds(2), 20);
+        assertThat(properties.delayAfterFailure(1)).isEqualTo(Duration.ofSeconds(2));
+        assertThat(properties.delayAfterFailure(2)).isEqualTo(Duration.ofSeconds(4));
+        assertThat(properties.delayAfterFailure(3)).isEqualTo(Duration.ofSeconds(8));
+        assertThat(properties.delayAfterFailure(4)).isEqualTo(Duration.ofSeconds(16));
+    }
+
+    @Test
+    @DisplayName("a failure number below 1 is rejected, never turned into a shift by a negative count")
+    void aFailureNumberBelowOneIsRejected() {
+        OutboxProperties properties = new OutboxProperties(5, Duration.ofSeconds(2), 20);
+        assertThatThrownBy(() -> properties.delayAfterFailure(0)).isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -1,6 +1,5 @@
 package com.trustguard.infrastructure.messaging;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -20,19 +19,19 @@ import com.trustguard.shared.error.EventPersistenceException;
 import lombok.Builder;
 
 /**
- * The database side of the outbox poller (Rule 3.3, Rulings 127, 135 to 139 and 141). It is the only class that
- * uses the platform data source, and it reads and updates outbox_events of all tenants as the role
+ * The database side of the outbox poller (Rule 3.3, Rulings 127, 135 to 139, 141 and 152). It is the only class
+ * that uses the platform data source, and it reads and updates outbox_events of all tenants as the role
  * trustguard_platform with explicit SQL.
  *
  * <p>{@link #processBatch} runs one transaction on the platform pool. It claims due PENDING rows, oldest first,
  * with FOR UPDATE SKIP LOCKED, so two pollers never claim the same row. For every row the handler decides:
  * PUBLISHED marks the row published; RETRY counts one failed attempt (Ruling 135); BROKER_UNAVAILABLE stops the
  * batch, commits what is done and leaves the current and the later rows untouched. The nth failed attempt
- * schedules the next one for base * 2^(n-1) later through next_attempt_at (Ruling 136); the attempt that reaches
- * the configured maximum makes the row FAILED. Times written use clock_timestamp(), because the transaction stays
- * open while the handler waits on the broker and now() would be the transaction start (Ruling 141). A handler
- * RuntimeException rolls the whole batch back and propagates, so rows may be published twice; consumers dedupe on
- * eventId.
+ * schedules the next one for base * 2^(n-1) later through next_attempt_at (Ruling 136), computed by
+ * {@link OutboxProperties#delayAfterFailure(int)}; the attempt that reaches the configured maximum makes the row
+ * FAILED. Times written use clock_timestamp(), because the transaction stays open while the handler waits on the
+ * broker and now() would be the transaction start (Ruling 141). A handler RuntimeException rolls the whole batch
+ * back and propagates, so rows may be published twice; consumers dedupe on eventId.
  *
  * <p>Known limit, owned by B-011b: the claim holds row locks and a pool connection while the handler publishes.
  * The broker call needs the 5 second timeout of Rule 9.8 and a batch deadline.
@@ -143,12 +142,14 @@ public class OutboxPollerRepository {
         public List<FailedRow> failedRows() {
             return List.copyOf(failedRows);
         }
-        //lombox completes this builder. The failed rows are copied on the way in, so no caller list is kept
-        public static class BatchResultBuilder{
-            private List<FailedRow> failedRows= new ArrayList<>();
-            //sets the rows that became FAILED
-            public BatchResultBuilder failedRows(List<FailedRow> failedRows){
-                this.failedRows= new ArrayList<>(failedRows);
+
+        // Lombok completes this builder. The failed rows are copied on the way in, so no caller list is kept.
+        public static class BatchResultBuilder {
+            private List<FailedRow> failedRows = new ArrayList<>();
+
+            // Sets the rows that became FAILED.
+            public BatchResultBuilder failedRows(List<FailedRow> failedRows) {
+                this.failedRows = new ArrayList<>(failedRows);
                 return this;
             }
         }
@@ -220,10 +221,9 @@ public class OutboxPollerRepository {
         return false;
     }
 
-    // Ruling 136: base * 2^(n-1) after failure n.
+    // Ruling 136: base * 2^(n-1) after failure n. The formula lives in OutboxProperties (Ruling 152).
     private double backoffSeconds(int failures) {
-        Duration delay = properties.backoffBase().multipliedBy(1L << (failures - 1));
-        return delay.toMillis() / MILLIS_PER_SECOND;
+        return properties.delayAfterFailure(failures).toMillis() / MILLIS_PER_SECOND;
     }
 
     private static void requireOneRow(int updated) {
