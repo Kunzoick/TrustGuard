@@ -1,4 +1,4 @@
-# TrustGuard base configuration — applies to all profiles.
+# TrustGuard base configuration - applies to all profiles.
 # application-production.yml (same folder) overrides specific values
 # when the "production" Spring profile is active.
 
@@ -36,7 +36,7 @@ spring:
     password: ${SPRING_DATASOURCE_PASSWORD:trustguard_local_dev}
     locations: classpath:db/migration
     # No migration scripts exist yet (src/main/resources/db/migration
-    # is empty in this batch) — B-004 creates the first ones. Flyway
+    # is empty in this batch) - B-004 creates the first ones. Flyway
     # runs harmlessly against an empty migrations folder, creating only
     # its own history table. This is not an error state.
 
@@ -55,13 +55,20 @@ spring:
     port: ${SPRING_RABBITMQ_PORT:5672}
     username: ${SPRING_RABBITMQ_USERNAME:trustguard}
     password: ${SPRING_RABBITMQ_PASSWORD:trustguard_local_dev}
+    # Ruling 154 (Rule 9.8): a connect attempt ends by itself, so a black-holed broker cannot hold the outbox
+    # batch (row locks and a pool connection) for the operating system's connect timeout.
+    connection-timeout: ${SPRING_RABBITMQ_CONNECTION_TIMEOUT:5s}
+    # Roadmap B-011 AC 2 and 6: a row is PUBLISHED only after the broker confirms it, and an unroutable message
+    # is returned. The outbox template itself is built in RabbitTopologyConfig (Ruling 147).
+    publisher-confirm-type: correlated
+    publisher-returns: true
 
 management:
   endpoints:
     web:
       exposure:
         # Only health is exposed in this batch. Metrics (Rule 14.3) are
-        # wired in B-025 — exposing the endpoint now with nothing
+        # wired in B-025 - exposing the endpoint now with nothing
         # meaningful behind it yet would be premature per Principle 0.7.
         include: health
   endpoint:
@@ -81,14 +88,14 @@ management:
       status:
         # DOWN outranks DEGRADED: if Postgres is down AND RabbitMQ is
         # down simultaneously, the aggregate status is DOWN, not
-        # DEGRADED — a full outage is never masked by a partial one.
+        # DEGRADED - a full outage is never masked by a partial one.
         order: DOWN,OUT_OF_SERVICE,DEGRADED,UNKNOWN,UP
         http-mapping:
           DOWN: 503
           OUT_OF_SERVICE: 503
           # Rule 9.2's reasoning applied at the infrastructure health
           # layer: a correctly-identified degraded state is a
-          # successful response, not a failure — 200, not 503.
+          # successful response, not a failure - 200, not 503.
           DEGRADED: 200
           UNKNOWN: 200
           UP: 200
@@ -139,3 +146,7 @@ trustguard:
     max-attempts: 5
     backoff-base: 2s
     batch-size: 20
+    poller:
+      # Resolved by the @Scheduled annotation of OutboxPoller (Ruling 148). It must equal the default of
+      # OutboxPollerProperties.pollDelay; OutboxPollerPropertiesTest pins the two together (Ruling 153, D4).
+      poll-delay: 1s
