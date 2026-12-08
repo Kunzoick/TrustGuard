@@ -1,4 +1,5 @@
 package com.trustguard.infrastructure.config;
+
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,16 +18,22 @@ import com.trustguard.infrastructure.messaging.OutboxPollerProperties;
 @EnableScheduling
 @EnableConfigurationProperties(OutboxPollerProperties.class)
 public class SchedulingConfig {
-    //the bean name Spring's scheduling support looks up by convention.
-    public static final String TASK_SCHEDULER_BEAN_NAME= "taskScheduler";
+
+    /** The bean name Spring's scheduling support looks up by convention. */
+    public static final String TASK_SCHEDULER_BEAN_NAME = "taskScheduler";
+
     private static final int POOL_SIZE = 1;
     private static final String THREAD_PREFIX = "async-scheduler-";
     private static final int AWAIT_TERMINATION_SECONDS = 60;
 
-    //build the scheduler
+    /**
+     * Builds the scheduler.
+     *
+     * @return a single-thread scheduler that waits for the running task on shutdown
+     */
     @Bean(TASK_SCHEDULER_BEAN_NAME)
-    public ThreadPoolTaskScheduler taskScheduler(){
-        ThreadPoolTaskScheduler scheduler= new ThreadPoolTaskScheduler();
+    public ThreadPoolTaskScheduler taskScheduler() {
+        ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
         scheduler.setPoolSize(POOL_SIZE);
         scheduler.setThreadNamePrefix(THREAD_PREFIX);
         scheduler.setWaitForTasksToCompleteOnShutdown(true);
