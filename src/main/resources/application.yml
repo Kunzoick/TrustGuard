@@ -58,6 +58,9 @@ spring:
     # Ruling 154 (Rule 9.8): a connect attempt ends by itself, so a black-holed broker cannot hold the outbox
     # batch (row locks and a pool connection) for the operating system's connect timeout.
     connection-timeout: ${SPRING_RABBITMQ_CONNECTION_TIMEOUT:5s}
+    # F2 (Rule 9.8): a send blocked on a black-holed connection ends when the client notices the missing
+    # heartbeat, about two heartbeat periods (the client default of 60 s would be about two minutes).
+    requested-heartbeat: ${SPRING_RABBITMQ_REQUESTED_HEARTBEAT:15s}
     # Roadmap B-011 AC 2 and 6: a row is PUBLISHED only after the broker confirms it, and an unroutable message
     # is returned. The outbox template itself is built in RabbitTopologyConfig (Ruling 147).
     publisher-confirm-type: correlated
