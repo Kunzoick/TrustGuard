@@ -4,6 +4,8 @@
 
 server:
   port: 8080
+  # Rule 9.9 step 1: stop taking new requests, finish the running ones.
+  shutdown: graceful
   error:
     # Rule 16.1: stack traces and internal messages never reach the
     # HTTP response body. This is a config-only default available now;
@@ -15,6 +17,10 @@ server:
 spring:
   application:
     name: trustguard
+
+  lifecycle:
+    # Rule 9.9: each shutdown phase (including the consumer containers) may take up to 30 seconds.
+    timeout-per-shutdown-phase: 30s
 
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/trustguard}
@@ -153,3 +159,12 @@ trustguard:
       # Resolved by the @Scheduled annotation of OutboxPoller (Ruling 148). It must equal the default of
       # OutboxPollerProperties.pollDelay; OutboxPollerPropertiesTest pins the two together (Ruling 153, D4).
       poll-delay: 1s
+
+  messaging:
+    consumer:
+      # Rulings 158, 161, 162 and 165. enabled covers both consumers. The main-queue consumer also needs exactly
+      # one SignalHandler bean, otherwise it stays inert (Ruling 165).
+      enabled: true
+      max-attempts: 3
+      backoff-base: 100ms
+      shutdown-timeout: 10s
