@@ -26,18 +26,19 @@ public class DeadLetterConsumer implements ChannelAwareMessageListener{
     private static final String MESSAGE_DEAD_LETTER = "Dead-lettered signal message. reason={} tenantId={} eventId={}";
 
     @Override
-    public void onMessage(Message message, Channel channel) throws IOException{
-        Map<String, Object> fields= SignalConsumer.fields(message);
-        log.error(MESSAGE_DEAD_LETTER, reasonOf(message), SignalConsumer.logId(fields.get
-                        (SignalConsumer.KEY_TENANT_ID)), SignalConsumer.logId(fields.get(SignalConsumer.KEY_EVENT_ID)));
+    public void onMessage(Message message, Channel channel) throws IOException {
+        Map<String, Object> fields = SignalConsumer.fields(message);
+        String tenantLog = SignalConsumer.logId(fields.get(SignalConsumer.KEY_TENANT_ID));
+        String eventLog = SignalConsumer.logId(fields.get(SignalConsumer.KEY_EVENT_ID));
+        log.error(MESSAGE_DEAD_LETTER, reasonOf(message), tenantLog, eventLog);
         channel.basicAck(message.getMessageProperties().getDeliveryTag(), SINGLE_MESSAGE);
     }
     //The reason of the first x-death entry, or unknown when the header is missing, odd or not known reason
-    static String reasonOf(Message message){
-        Object header= message.getMessageProperties().getHeaders().get(HEADER_X_DEATH);
-        if(header instanceof List<?> deaths && !deaths.isEmpty() && deaths.get(0) instanceof Map<?, ?> first){
+    static String reasonOf(Message message) {
+        Object header = message.getMessageProperties().getHeaders().get(HEADER_X_DEATH);
+        if (header instanceof List<?> deaths && !deaths.isEmpty() && deaths.get(0) instanceof Map<?, ?> first) {
             Object reason = first.get(KEY_REASON);
-            if(reason != null && KNOWN_REASONS.contains(reason.toString())){
+            if (reason != null && KNOWN_REASONS.contains(reason.toString())) {
                 return reason.toString();
             }
         }
