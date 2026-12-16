@@ -168,3 +168,7 @@ trustguard:
       max-attempts: 3
       backoff-base: 100ms
       shutdown-timeout: 10s
+      dedupe:
+        # Rulings 159, 166 and 167: the consumer skips events it has already processed, using Redis markers.
+        enabled: true
+        ttl: 24h
