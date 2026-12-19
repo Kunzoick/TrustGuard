@@ -21,7 +21,10 @@ import org.springframework.scheduling.annotation.Scheduled;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** B-011b AC 3 (Rulings 2, 148, 149 as amended, 153): defaults, ranges, combinations and the pinned poll delay. */
+/**
+ * B-011b AC 3 and B-011d Ruling 168a (Rulings 2, 148, 149 as amended, 153): defaults, ranges, combinations (the
+ * deadline plus the confirm timeout is at most 25 seconds) and the pinned poll delay.
+ */
 class OutboxPollerPropertiesTest {
 
     private static final String PREFIX = "trustguard.outbox.poller.";
@@ -101,35 +104,35 @@ class OutboxPollerPropertiesTest {
     }
 
     @Test
-    @DisplayName("deadline 30 s plus confirm timeout 20 s (fifty seconds) binds")
-    void fiftySecondsBind() {
-        runner.withPropertyValues(PREFIX + BATCH_DEADLINE + "=30s", PREFIX + CONFIRM_TIMEOUT + "=20s")
+    @DisplayName("deadline 20 s plus confirm timeout 5 s (twenty-five seconds, the defaults) binds")
+    void twentyFiveSecondsBind() {
+        runner.withPropertyValues(PREFIX + BATCH_DEADLINE + "=20s", PREFIX + CONFIRM_TIMEOUT + "=5s")
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
     @Test
-    @DisplayName("deadline 31 s plus confirm timeout 20 s stops startup, names both properties, shows no value")
-    void fiftyOneSecondsFail() {
-        runner.withPropertyValues(PREFIX + BATCH_DEADLINE + "=31s", PREFIX + CONFIRM_TIMEOUT + "=20s")
+    @DisplayName("deadline 21 s plus confirm timeout 5 s stops startup, names both properties, shows no value")
+    void twentySixSecondsFail() {
+        runner.withPropertyValues(PREFIX + BATCH_DEADLINE + "=21s", PREFIX + CONFIRM_TIMEOUT + "=5s")
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context).getFailure().rootCause().isInstanceOf(IllegalStateException.class)
                             .hasMessageContaining(PREFIX + BATCH_DEADLINE)
                             .hasMessageContaining(PREFIX + CONFIRM_TIMEOUT)
-                            .hasMessageNotContaining("31s").hasMessageNotContaining("20s");
+                            .hasMessageNotContaining("21s").hasMessageNotContaining("5s");
                 });
     }
 
     @Test
-    @DisplayName("deadline 40 s plus confirm timeout 20 s, the old exact-minute case, now stops startup")
-    void theOldExactMinuteCaseNowFails() {
-        runner.withPropertyValues(PREFIX + BATCH_DEADLINE + "=40s", PREFIX + CONFIRM_TIMEOUT + "=20s")
+    @DisplayName("deadline 30 s plus confirm timeout 20 s, the old fifty-second case, now stops startup")
+    void theOldFiftySecondCaseNowFails() {
+        runner.withPropertyValues(PREFIX + BATCH_DEADLINE + "=30s", PREFIX + CONFIRM_TIMEOUT + "=20s")
                 .run(context -> {
                     assertThat(context).hasFailed();
                     assertThat(context).getFailure().rootCause().isInstanceOf(IllegalStateException.class)
                             .hasMessageContaining(PREFIX + BATCH_DEADLINE)
                             .hasMessageContaining(PREFIX + CONFIRM_TIMEOUT)
-                            .hasMessageNotContaining("40s").hasMessageNotContaining("20s");
+                            .hasMessageNotContaining("30s").hasMessageNotContaining("20s");
                 });
     }
 
