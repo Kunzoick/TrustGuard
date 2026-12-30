@@ -26,6 +26,16 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/trustguard}
     username: ${SPRING_DATASOURCE_USERNAME:trustguard}
     password: ${SPRING_DATASOURCE_PASSWORD:trustguard_local_dev}
+    # Rule 8.8 (B-013b AC 10): the pool of the application role. These are the Contract values; before this batch the
+    # Hikari defaults (10 connections, 30 s connection timeout) applied. Times are in milliseconds. The pools of
+    # the platform role and the auth resolver are separate and are not changed here.
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      connection-timeout: 3000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      leak-detection-threshold: 5000
 
   jpa:
     hibernate:
@@ -41,10 +51,7 @@ spring:
     user: ${SPRING_DATASOURCE_USERNAME:trustguard}
     password: ${SPRING_DATASOURCE_PASSWORD:trustguard_local_dev}
     locations: classpath:db/migration
-    # No migration scripts exist yet (src/main/resources/db/migration
-    # is empty in this batch) - B-004 creates the first ones. Flyway
-    # runs harmlessly against an empty migrations folder, creating only
-    # its own history table. This is not an error state.
+    # The migrations V1 to V18 are in db/migration and Flyway applies them at startup.
 
   data:
     redis:

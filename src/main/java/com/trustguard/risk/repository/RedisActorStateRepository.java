@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Repository;
 
 import com.trustguard.risk.config.ActorStateRedisConfig;
 import com.trustguard.risk.domain.ActorState;
+import com.trustguard.risk.script.ActorLockReleaseLuaScript;
 import com.trustguard.risk.script.ActorStateUpdateLuaScript;
 import com.trustguard.shared.domain.ActorId;
 import com.trustguard.shared.domain.TenantId;
@@ -27,18 +29,23 @@ import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 
 /**
- * The Redis side of the actor state (Rules 8.2 to 8.4, 7.10, 9.6, Rulings 181 to 184). It is the only class of the
- * risk module that uses the Redis template.
+ * The Redis side of the actor state (Rules 8.2 to 8.5, 7.10, 9.6, Rulings 181 to 184, 190, 195). It is the only
+ * class of the risk module that uses the Redis template.
  *
  * <p>{@link #find} reads the hash and its remaining lifetime in ONE pipelined round trip. An absent hash is empty: a
  * cold, evicted or expired actor cannot be told apart here and this class does not try (Rule 8.2). A damaged hash
  * throws ActorStateBuildException naming the field. After a hit, a lifetime below half of the configured TTL (or no
  * lifetime at all) is reset with one PEXPIRE; a failed refresh is logged and never fails the read (Rule 7.10).
  *
- * <p>{@link #compareAndSet} is one Lua script call (Ruling 182). Every Redis call goes through the circuit breaker
- * redis-actor-state (Rule 9.6): an open breaker or a Redis failure becomes a RedisUnavailableException with fixed
- * text and no cause. A miss and a damaged hash are results, not failures; parsing happens outside the breaker.
- * Logs carry exception class names only (Ruling 118).
+ * <p>{@link #compareAndSet} is one Lua script call (Ruling 182). {@link #restoreIfAbsent} (Ruling 195) runs the same
+ * script with expected version -1 but keeps the version of the state it is given, because a state rebuilt from
+ * PostgreSQL carries the PostgreSQL version. {@link #tryLock} and {@link #unlock} are the cold-start lock of Rule 8.5
+ * (Ruling 190): SET NX PX with a random token, and a Lua compare-and-delete, so a holder whose lock expired can
+ * never delete the lock of another worker.
+ *
+ * <p>Every Redis call goes through the circuit breaker redis-actor-state (Rule 9.6): an open breaker or a Redis
+ * failure becomes a RedisUnavailableException with fixed text and no cause. A miss and a damaged hash are results,
+ * not failures; parsing happens outside the breaker. Logs carry exception class names only (Ruling 118).
  */
 @Repository
 public class RedisActorStateRepository {
@@ -57,12 +64,14 @@ public class RedisActorStateRepository {
     private static final String MESSAGE_EXPECTED = "expectedVersion must be -1 or a valid state version.";
     private static final String MESSAGE_NEXT_VERSION = "next state version must be expectedVersion + 1.";
     private static final String MESSAGE_CREATE_VERSION = "a state created with expectedVersion -1 must be version 0.";
+    private static final String MESSAGE_TOKEN = "token must not be blank.";
 
     //What one pipelined read returned
     private record RawRead(Map<String, String> hash, long remainingMillis){}
     private final StringRedisTemplate redis;
     private final CircuitBreaker breaker;
     private final RedisScript<Long> updateScript= ActorStateUpdateLuaScript.create();
+    private final RedisScript<Long> releaseScript= ActorLockReleaseLuaScript.create();
 
     //Creates the repository
     public RedisActorStateRepository(StringRedisTemplate redis,
@@ -88,7 +97,33 @@ public class RedisActorStateRepository {
         requireTtl(ttl);
         Objects.requireNonNull(next, "next");
         requireVersions(next, expectedVersion);
-        String key = ActorStateKeys.signals(tenantId, actorId);
+        return runUpdateScript(ActorStateKeys.signals(tenantId, actorId), next, expectedVersion, ttl);
+    }
+    //Writes a state rebuilt from PostgreSQL only if no hash exists. The state keeps its own version (Ruling 195).
+    public boolean restoreIfAbsent(TenantId tenantId, ActorId actorId, ActorState restored, Duration ttl) {
+        requireTtl(ttl);
+        Objects.requireNonNull(restored, "restored");
+        return runUpdateScript(ActorStateKeys.signals(tenantId, actorId), restored, EXPECTED_ABSENT, ttl);
+    }
+    //Takes the cold-start lock for lockTtl. Returns the token of the holder, or empty if somebody else holds it.
+    public Optional<String> tryLock(TenantId tenantId, ActorId actorId, Duration lockTtl) {
+        requireTtl(lockTtl);
+        String key = ActorStateKeys.lock(tenantId, actorId);
+        String token = UUID.randomUUID().toString();
+        Boolean acquired = guarded(() -> redis.opsForValue().setIfAbsent(key, token, lockTtl));
+        return Boolean.TRUE.equals(acquired) ? Optional.of(token) : Optional.empty();
+    }
+    //Releases the lock only if it still holds this token. Returns true if the lock was deleted.
+    public boolean unlock(TenantId tenantId, ActorId actorId, String token) {
+        Objects.requireNonNull(token, "token");
+        if (token.isBlank()) {
+            throw new IllegalArgumentException(MESSAGE_TOKEN);
+        }
+        String key = ActorStateKeys.lock(tenantId, actorId);
+        Long result = guarded(() -> redis.execute(releaseScript, List.of(key), token));
+        return Long.valueOf(1L).equals(result);
+    }
+    private boolean runUpdateScript(String key, ActorState next, long expectedVersion, Duration ttl) {
         List<String> args = new ArrayList<>();
         args.add(Long.toString(expectedVersion));
         args.add(Long.toString(ttl.toMillis()));
