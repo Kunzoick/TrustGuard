@@ -179,3 +179,14 @@ trustguard:
         # Rulings 159, 166 and 167: the consumer skips events it has already processed, using Redis markers.
         enabled: true
         ttl: 24h
+
+  velocity:
+    # Rules 8.6 and 8.7, Rulings 219, 221, 224 and 225 (B-014), validated at startup by VelocityProperties.
+    # backend: memory or redis, exactly and in lower case. redis (V2) stops startup until the Redis counter exists.
+    # The memory counter is per instance, lost on restart, and undercounts an actor split across two instances:
+    # more than one instance requires VELOCITY_BACKEND=redis BEFORE deployment.
+    # max-keys: counters kept for all tenants together (at least 1000). max-keys-per-tenant: counters for one
+    # tenant (at least 100, at most max-keys). Both are memory limits; see InMemoryVelocityCounter.
+    backend: ${VELOCITY_BACKEND:memory}
+    max-keys: 50000
+    max-keys-per-tenant: 12500
